@@ -117,6 +117,11 @@ const tests = {
     res = await worker.fetch(ask({ question: "费用多少？", token: "t" }), makeEnv({ aiAnswer: both }));
     assert.equal((await res.json()).answer, zh);
   },
+  async "bullet points and map-app names before links are removed"() {
+    const aiAnswer = "Directions:\n- Google Maps: https://www.google.com/maps/dir/?api=1\n- Apple Maps link: https://maps.apple.com/?daddr=1,2\n• Waze：https://waze.com/ul?ll=1,2";
+    const res = await worker.fetch(ask({ question: "How do I get there?", token: "t" }), makeEnv({ aiAnswer }));
+    assert.equal((await res.json()).answer, "Directions:\nhttps://www.google.com/maps/dir/?api=1\nhttps://maps.apple.com/?daddr=1,2\nhttps://waze.com/ul?ll=1,2");
+  },
   async "used-up daily allowance gives a clear error"() {
     const env = makeEnv({ aiError: "3036: You have used up your daily free allocation of 10,000 neurons." });
     const res = await worker.fetch(ask({ question: "When is camp?", token: "t" }), env);
