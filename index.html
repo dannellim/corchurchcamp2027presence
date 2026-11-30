@@ -230,7 +230,9 @@
   .chat-form button { flex: none; width: 46px; height: 46px; border: 0; border-radius: 50%; background: var(--coral-lt); color: var(--sea); cursor: pointer; display: flex; align-items: center; justify-content: center; }
   .chat-form button svg { width: 22px; height: 22px; }
   .chat-form button:disabled, .chips button:disabled { opacity: .5; cursor: default; }
-  .chat-ts { display: flex; justify-content: center; background: var(--paper); }
+  .chat-ts { display: flex; flex-direction: column; align-items: center; gap: 8px; background: var(--foam); }
+  .chat-tick { margin: 0; padding: 10px 16px 0; font-size: 15px; font-weight: 700; line-height: 1.4; color: var(--sea); text-align: center; }
+  .chat-tick[hidden] { display: none; }
   .chat-note { margin: 0; padding: 0 16px 12px; font-size: 13px; line-height: 1.4; color: var(--ink); background: var(--paper); text-align: center; }
   .chat-fab:focus-visible, .chat-close:focus-visible, .chips button:focus-visible, .chat-form button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
   @media (max-width: 600px) {
@@ -455,11 +457,15 @@
       <button type="button" data-faq="signup" data-i18n="chat.qSignup">How do I sign up?</button>
     </div>
   </div>
+  <!-- The "not a robot" check. Usually it passes unseen; if Cloudflare wants a tick, the box and this note show here. -->
+  <div class="chat-ts">
+    <p class="chat-tick" id="chat-tick" data-i18n="chat.tick" hidden>Please tick the box below so we know you're not a robot.</p>
+    <div id="chat-ts"></div>
+  </div>
   <form class="chat-form" id="chat-form">
     <input id="chat-input" type="text" maxlength="300" autocomplete="off" enterkeyhint="send" placeholder="Type your question" data-i18n-placeholder="chat.placeholder" aria-label="Your question" data-i18n-aria-label="chat.inputLabel">
     <button id="chat-send" type="submit" aria-label="Send" data-i18n-aria-label="chat.send"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14M13 6l6 6-6 6"/></svg></button>
   </form>
-  <div class="chat-ts" id="chat-ts"></div>
   <p class="chat-note" data-i18n="chat.note">Answers may be wrong. Please check with the camp committee.</p>
 </div>
 
@@ -588,7 +594,8 @@
     "chat.placeholder": "输入你的问题",
     "chat.inputLabel": "你的问题",
     "chat.send": "发送",
-    "chat.note": "回答可能有误，请向营会筹委会确认。"
+    "chat.note": "回答可能有误，请向营会筹委会确认。",
+    "chat.tick": "请勾选下面的方框，证明你不是机器人。"
   };
 
   var PREFIX = "data-i18n-";
@@ -670,7 +677,7 @@
   var ERRORS = {
     slow_down: { en: "You're asking very quickly! Please wait a minute and try again.", zh: "提问太快了，请稍等一分钟再试。" },
     too_long: { en: "Please keep your question under 300 characters.", zh: "问题请不要超过 300 个字。" },
-    verify_failed: { en: "We couldn't check that you're not a robot. Please try again.", zh: "未能完成人机验证，请再试一次。" },
+    verify_failed: { en: "We couldn't check that you're not a robot. Please try again, or reload the page.", zh: "未能完成人机验证，请再试一次，或重新载入网页。" },
     daily_limit: { en: "The camp helper has reached today's limit. Please try again after 8am, or speak to the camp committee after service.", zh: "营会小助手今天的使用量已满，请在早上 8 点后再试，或在崇拜后询问营会筹委会。" },
     other: { en: "Sorry, the camp helper isn't available right now. Please try again later.", zh: "抱歉，营会小助手暂时无法使用，请稍后再试。" }
   };
@@ -741,6 +748,10 @@
   }
 
   // ---- "Not a robot" check (Cloudflare Turnstile), loaded only when the chat is opened ----
+  // It usually passes unseen. If Cloudflare asks for a tick, the box shows above the text field with a note.
+  // The check gives up after 20 seconds (not counting time the tick box is showing), so the chat never hangs.
+  var CHECK_WAIT_MS = 20000;
+  var tick = document.getElementById("chat-tick");
   var ts = { loader: null, id: null, wait: null };
   function loadTurnstile() {
     if (!ts.loader) {
@@ -755,11 +766,27 @@
     }
     return ts.loader;
   }
-  function settle(how, value) { var w = ts.wait; ts.wait = null; if (w) w[how](value); }
+  function settle(how, value) {
+    var w = ts.wait;
+    ts.wait = null;
+    if (!w) return;
+    clearTimeout(w.timer);
+    tick.hidden = true;
+    w[how](value);
+  }
+  function clock(on) { // starts or pauses the 20-second limit for the check that is running
+    var w = ts.wait;
+    if (!w) return;
+    clearTimeout(w.timer);
+    if (on) w.timer = setTimeout(function () { if (ts.wait === w) settle("reject", new Error("timeout")); }, CHECK_WAIT_MS);
+  }
   function runTurnstile() { // resolves with one fresh, single-use token
-    return loadTurnstile().then(function () {
-      return new Promise(function (resolve, reject) {
-        ts.wait = { resolve: resolve, reject: reject };
+    settle("reject", new Error("replaced")); // a check still running is dropped for this new one
+    return new Promise(function (resolve, reject) {
+      ts.wait = { resolve: resolve, reject: reject, timer: null };
+      clock(true);
+      loadTurnstile().then(function () {
+        if (!ts.wait) return; // already gave up
         if (ts.id === null) {
           ts.id = window.turnstile.render("#chat-ts", {
             sitekey: TURNSTILE_SITEKEY,
@@ -768,13 +795,16 @@
             language: window.CAMP_LANG === "zh" ? "zh-CN" : "en",
             callback: function (token) { settle("resolve", token); },
             "error-callback": function () { settle("reject", new Error("turnstile")); },
-            "timeout-callback": function () { settle("reject", new Error("turnstile")); }
+            "timeout-callback": function () { settle("reject", new Error("turnstile")); },
+            "unsupported-callback": function () { settle("reject", new Error("turnstile")); },
+            "before-interactive-callback": function () { tick.hidden = false; clock(false); },
+            "after-interactive-callback": function () { tick.hidden = true; clock(true); }
           });
         } else {
           window.turnstile.reset(ts.id);
         }
         window.turnstile.execute("#chat-ts");
-      });
+      }, function (err) { settle("reject", err); });
     });
   }
   var ready = null; // a token fetched in advance, so the answer comes back sooner
