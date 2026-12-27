@@ -30,6 +30,7 @@ To change wording, edit the English in the HTML or the Chinese in the `ZH` table
 | `index.html` | The whole site: one self-contained page (no build step or external fonts; the only outside script is Cloudflare Turnstile, loaded when someone opens the chat) |
 | `camp-facts.md` | The fact sheet: the only information the camp chat knows |
 | `chat-worker/` | The camp chat's Cloudflare Worker. See [chat-worker/README.md](chat-worker/README.md). |
+| `docs/architecture.md` | How the site and camp chat fit together, with a diagram. See [docs/architecture.md](docs/architecture.md). |
 | `en/index.html`, `zh/index.html` | Short links that open the site in English or Chinese |
 | `assets/logo.svg` | Camp badge (Presence · Desaru, Malaysia) |
 | `assets/og.png`, `assets/og-zh.png` | Link preview images (English, Chinese) for WhatsApp and social media |
